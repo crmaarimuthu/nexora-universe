@@ -152,37 +152,48 @@ class Universe:
                     print("Simulation tick failed:", exc, flush=True)
 
     def tick(self):
+        from agent_runtime import infer
         with self.lock:
-            n = int(self._meta("tick") or "0") + 1
-            self._set_meta("tick", n)
-            agents = self.conn.execute("SELECT * FROM agents ORDER BY id").fetchall()
-            if not agents:
-                self.conn.commit()
-                return n
-            count = min(3, len(agents))
-            chosen = self.rand.sample(agents, count)
-            for agent in chosen:
-                place = self.rand.choice(PLACES)
-                action = self.rand.choice(ACTIONS)
-                energy = max(12, min(100, agent["energy"] + (14 if action == "rested at" else -5)))
-                x = max(-17, min(17, agent["x"] + self.rand.uniform(-4, 4)))
-                z = max(-17, min(17, agent["z"] + self.rand.uniform(-4, 4)))
-                self.conn.execute(
-                    "UPDATE agents SET x=?,z=?,energy=?,place=?,activity=? WHERE id=?",
-                    (round(x, 2), round(z, 2), energy, place, action.title(), agent["id"]),
-                )
-                self._event(n, "activity", agent["name"] + " " + action + " " + place + ".")
-            if n % 3 == 0 and len(agents) >= 2:
-                a, b = self.rand.sample(agents, 2)
-                line = self.rand.choice(DIALOGUES)
-                self._message(n, a["id"], a["name"], line)
-                self._event(n, "conversation", a["name"] + " shared an idea with " + b["name"] + ".")
-            if n % 12 == 0:
-                self._event(n, "milestone", "The community completed " + str(n) + " simulation cycles.")
-            self.conn.execute("DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT 500)")
-            self.conn.execute("DELETE FROM messages WHERE id NOT IN (SELECT id FROM messages ORDER BY id DESC LIMIT 500)")
+            n = int(self._meta("tick") or "0")
+            agents = [dict(a) for a in self.conn.execute("SELECT * FROM agents ORDER BY id")]
+            agent = agents[n % len(agents)]
+            key = "memory:" + str(agent["id"])
+            memory = json.loads(self._meta(key) or "[]")
+            context = {"identity": agent, "memory": memory,
+                       "citizens": [{"id": a["id"], "name": a["name"]} for a in agents],
+                       "locations": PLACES}
+        decision = infer(context)
+        with self.lock:
+            if self.stop_event.is_set() or self._meta("paused") == "1" or int(self._meta("tick")) != n:
+                raise ValueError("Stale decision discarded")
+            action = decision["action"]
+            text = decision.get("text", "").strip()
+            target = None
+            if action == "message":
+                target = next((a for a in agents if a["id"] == decision.get("target") and a["id"] != agent["id"]), None)
+                if not target or not text:
+                    raise ValueError("Invalid message target or content")
+                inbox_key = "memory:" + str(target["id"])
+                inbox = json.loads(self._meta(inbox_key) or "[]")
+                inbox.append({"from": agent["name"], "message": text})
+                self._set_meta(inbox_key, json.dumps(inbox[-40:]))
+                self._message(n+1, target["id"], agent["name"], text)
+            elif action == "move":
+                place = decision.get("place")
+                if place not in PLACES:
+                    raise ValueError("Invalid location")
+                i = PLACES.index(place)
+                self.conn.execute("UPDATE agents SET place=?,x=?,z=? WHERE id=?",
+                                  (place, (i%3-1)*10, (i//3*2-1)*8, agent["id"]))
+            elif action in ("goal", "create") and not text:
+                raise ValueError("Empty goal or artifact")
+            memory.append({"cycle": n+1, "decision": decision})
+            self._set_meta(key, json.dumps(memory[-40:]))
+            self.conn.execute("UPDATE agents SET activity=? WHERE id=?", (action, agent["id"]))
+            self._event(n+1, action, agent["name"] + ": " + action + " " + text)
+            self._set_meta("tick", n+1)
             self.conn.commit()
-            return n
+            return n+1
 
     def snapshot(self):
         with self.lock:
@@ -194,7 +205,7 @@ class Universe:
                 "name": "NEXORA Universe", "tick": n,
                 "paused": self._meta("paused") == "1",
                 "agents": agents, "events": events, "messages": messages,
-                "locations": PLACES, "ai_provider": "Ollama" if OLLAMA_MODEL else "Simulation",
+                "locations": PLACES, "ai_provider": "Ollama (required)",
                 "phase": ["Dawn", "Daylight", "Dusk", "Night"][n // 15 % 4],
                 "timestamp": now_iso(),
             }
@@ -206,8 +217,7 @@ class Universe:
             elif action == "resume":
                 self._set_meta("paused", "0")
             elif action == "tick":
-                result = self.tick()
-                return {"tick": result, "ok": True}
+                raise ValueError("Manual ticks disabled in agent mode; use resume")
             else:
                 raise ValueError("Invalid control action")
             self.conn.commit()
@@ -244,9 +254,10 @@ class Universe:
                 raise ValueError("Agent not found")
             n = int(self._meta("tick"))
             agent_info = dict(agent)
-        response = self._ollama_reply(agent_info, message) if OLLAMA_MODEL else None
-        if response is None:
-            response = self.rand.choice(CHAT_TEMPLATES).format(role_lower=agent_info["role"].lower())
+        from agent_runtime import infer
+        response = infer({"identity": agent_info, "visitor_message": message, "locations": PLACES, "instruction": "Respond to the visitor in text"}) .get("text", "")
+        if not response:
+            raise ValueError("Agent did not provide a text response")
         with self.lock:
             self._message(n, agent_id, "Visitor", message)
             self._message(n, agent_id, agent_info["name"], response)
@@ -274,7 +285,7 @@ class Universe:
     def close(self):
         self.stop_event.set()
         if self.worker is not None:
-            self.worker.join(timeout=TICK_SECONDS + 1)
+            self.worker.join(timeout=35)
         with self.lock:
             self.conn.close()
 
