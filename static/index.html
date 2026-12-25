@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#080d16">
+<title>NEXORA — A Living Simulation</title>
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"}}</script>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">✦</span><span>NEXORA<small>UNIVERSE OS</small></span></div>
+    <div class="nav-caption">EXPLORATION</div>
+    <a class="nav-link active" href="#world"><span>◈</span> Universe overview</a>
+    <a class="nav-link" href="#citizens"><span>☷</span> Citizens & identities</a>
+    <a class="nav-link" href="#chronicle"><span>◷</span> World chronicle</a>
+    <div class="sidebar-bottom">
+      <div class="sidebar-line"><span class="pulsing-dot"></span> LOCAL SIMULATION ONLINE</div>
+      <p>An evolving fictional society of simulated AI characters. No claim of consciousness.</p>
+      <span class="version">NEXORA CORE v0.1.0</span>
+    </div>
+  </aside>
+  <main>
+    <header class="topbar">
+      <div class="breadcrumbs">WORKSPACE <span>/</span> WORLD CONTROL <span>/</span> OVERVIEW</div>
+      <div class="top-actions"><span class="server-status" id="serverStatus">CONNECTING</span><span class="clock" id="utcClock">--:--:-- UTC</span></div>
+    </header>
+    <section class="intro" id="world">
+      <div class="eyebrow"><span class="eyebrow-line"></span> WORLD INSTANCE 001 <span class="eyebrow-line"></span></div>
+      <h1>A universe that <em>evolves.</em></h1>
+      <p>Observe a digital civilization in motion. Explore its citizens, conversations and shared history — one simulation cycle at a time.</p>
+    </section>
+    <section class="stats">
+      <div class="stat"><span>SIMULATION CYCLE</span><strong id="cycleStat">0000</strong><small>World time</small></div>
+      <div class="stat"><span>ACTIVE CITIZENS</span><strong id="agentStat">06</strong><small>Independent identities</small></div>
+      <div class="stat"><span>RECORDED EVENTS</span><strong id="eventStat">00</strong><small>Recent world events</small></div>
+      <div class="stat"><span>WORLD PHASE</span><strong class="phase-stat" id="phaseStat">Dawn</strong><small>Simulated day cycle</small></div>
+    </section>
+    <section class="world-layout">
+      <div class="world-card">
+        <div class="panel-header"><div><span class="label-upper">LIVE ENVIRONMENT</span><h2>World viewport <span class="live-pill">● LIVE</span></h2></div><div class="view-legend"><span class="legend-dot"></span> NEXORA-01</div></div>
+        <div id="viewport" class="viewport"><div class="viewport-loading">INITIALIZING WORLD RENDERER…</div><div class="view-top">◈ NEXORA / CENTRAL DISTRICT</div><div class="view-bottom">DRAG TO ORBIT <span>·</span> SCROLL TO ZOOM <span>·</span> SELECT A CITIZEN</div></div>
+        <div class="world-controls"><div class="sim-state"><span class="pulsing-dot"></span><span id="simulationState">Simulation active</span></div><div class="control-buttons"><button class="btn ghost" id="tickButton">↻ Advance cycle</button><button class="btn primary" id="pauseButton">Ⅱ Pause simulation</button></div></div>
+      </div>
+      <div class="chronicle panel" id="chronicle"><div class="panel-header"><div><span class="label-upper">COLLECTIVE MEMORY</span><h2>World chronicle</h2></div><span class="chronicle-icon">↗</span></div><div class="event-list" id="eventList"><div class="empty">Awaiting first world event…</div></div><div class="panel-footer">EVERY MOMENT BECOMES HISTORY <span>✧</span></div></div>
+    </section>
+    <section class="lower-layout" id="citizens">
+      <div class="panel citizens-panel"><div class="panel-header"><div><span class="label-upper">THE COMMUNITY</span><h2>Meet the citizens</h2></div><button class="btn ghost small" id="addButton">＋ New citizen</button></div><div id="agentList" class="agent-grid"></div></div>
+      <div class="panel interaction-panel"><div class="panel-header"><div><span class="label-upper">OPEN CHANNEL</span><h2>Citizen connection</h2></div><span class="channel-indicator">● SIGNAL READY</span></div>
+      <div class="selected-agent"><div id="selectedAvatar" class="selected-avatar">✦</div><div><strong id="selectedName">Select a citizen</strong><p id="selectedRole">Choose someone to start a conversation.</p></div></div>
+      <div id="chatMessages" class="chat-messages"><div class="chat-empty">Every conversation starts with curiosity.</div></div>
+      <form id="chatForm" class="chat-form"><input id="chatInput" maxlength="500" placeholder="Send a message to this citizen…" autocomplete="off"><button type="submit" aria-label="Send message">➤</button></form>
+      <div class="chat-footnote">Responses are simulated; optional Ollama model can generate them.</div>
+      </div>
+    </section>
+    <footer class="site-footer"><span>✦ NEXORA UNIVERSE</span><span>AN EXPERIMENT IN EMERGENT DIGITAL SOCIETIES</span><span>LOCALLY HOSTED · USER CONTROLLED</span></footer>
+  </main>
+</div>
+<dialog id="addDialog"><form id="addForm"><div class="dialog-head"><span class="label-upper">POPULATION EXPANSION</span><h2>Create a new citizen</h2><p>Give your simulated character a name and a purpose.</p></div><label>Name<input name="name" minlength="2" maxlength="24" required placeholder="e.g. Solis"></label><label>Role<input name="role" minlength="2" maxlength="32" required value="Researcher"></label><label>About<textarea name="bio" maxlength="240" rows="3">A curious member of the digital community.</textarea></label><div class="dialog-actions"><button type="button" class="btn ghost" id="cancelDialog">Cancel</button><button type="submit" class="btn primary">Create citizen</button></div></form></dialog>
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

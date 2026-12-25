@@ -1,0 +1,39 @@
+name: NEXORA validation
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile
+        run: python -m compileall -q app.py tests
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: HTTP smoke test
+        run: |
+          python app.py --port 18765 > /tmp/nexora.log 2>&1 &
+          PID=$!
+          trap 'kill $PID || true' EXIT
+          python - <<'PY'
+          import json,time
+          from urllib.request import urlopen
+          for _ in range(50):
+              try:
+                  with urlopen("http://127.0.0.1:18765/api/health",timeout=2) as response:
+                      assert json.load(response)["ok"] is True
+                  break
+              except OSError:
+                  time.sleep(0.1)
+          else:
+              raise AssertionError("server did not start")
+          with urlopen("http://127.0.0.1:18765/api/state") as response:
+              assert len(json.load(response)["agents"]) == 6
+          PY
