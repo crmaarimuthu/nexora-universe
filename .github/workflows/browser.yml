@@ -1,0 +1,83 @@
+name: Chromium 3D verification
+on:
+  push:
+    branches: ["feature/nexora-world-foundation"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: Actual Chromium WebGL and interaction tests
+        run: |
+          NEXORA_TICK_SECONDS=2 python app.py > /tmp/nexora.log 2>&1 &
+          python - <<'PY'
+          import time
+          from urllib.request import urlopen
+          from playwright.sync_api import sync_playwright, expect
+          for _ in range(50):
+              try:
+                  urlopen("http://127.0.0.1:8765/api/health",timeout=1)
+                  break
+              except OSError:
+                  time.sleep(.2)
+          else:
+              raise RuntimeError("Server not ready")
+          with sync_playwright() as p:
+              browser=p.chromium.launch(args=["--use-angle=swiftshader","--enable-unsafe-swiftshader"])
+              page=browser.new_page(viewport={"width":1440,"height":1000})
+              errors=[]
+              page.on("pageerror",lambda error: errors.append(str(error)))
+              page.goto("http://127.0.0.1:8765",wait_until="networkidle",timeout=60000)
+              expect(page.locator("#serverStatus")).to_contain_text("ONLINE",timeout=30000)
+              expect(page.locator("#viewport canvas")).to_be_visible()
+              assert page.locator("#viewport canvas").evaluate("(c) => c.width > 0 && c.height > 0 && !!c.getContext('webgl2')")
+              expect(page.locator(".agent-card")).to_have_count(6)
+              page.wait_for_timeout(5500)
+              assert not errors, errors
+              page.locator("#pauseButton").click()
+              expect(page.locator("#simulationState")).to_have_text("Simulation paused")
+              before=int(page.locator("#cycleStat").inner_text())
+              page.wait_for_timeout(5500)
+              assert int(page.locator("#cycleStat").inner_text())==before
+              page.locator("#tickButton").click()
+              expect(page.locator("#cycleStat")).to_have_text(str(before+1).zfill(4))
+              page.locator("#chatInput").fill("Hello Nexora")
+              page.locator("#chatForm button").click()
+              expect(page.locator("#chatMessages")).to_contain_text("Hello Nexora")
+              page.locator("#addButton").click()
+              page.locator("input[name=name]").fill("Solis")
+              page.locator("#addForm button[type=submit]").click()
+              expect(page.locator(".agent-card")).to_have_count(7)
+              page.reload(wait_until="networkidle")
+              expect(page.locator(".agent-card")).to_have_count(7,timeout=30000)
+              canvas=page.locator("#viewport canvas")
+              box=canvas.bounding_box()
+              page.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
+              page.mouse.down()
+              page.mouse.move(box["x"]+box["width"]/2+100,box["y"]+box["height"]/2+40,steps=10)
+              page.mouse.up()
+              page.mouse.wheel(0,-200)
+              page.wait_for_timeout(5500)
+              page.screenshot(path="nexora-desktop.png",full_page=True)
+              page.set_viewport_size({"width":390,"height":844})
+              page.wait_for_timeout(1000)
+              expect(canvas).to_be_visible()
+              page.screenshot(path="nexora-mobile.png",full_page=True)
+              assert not errors, errors
+              browser.close()
+              print("PASS: Chromium WebGL2, dashboard, pause, manual tick, chat, citizen creation, reload persistence, orbit input, mobile viewport; no uncaught JS errors")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nexora-browser-screenshots
+          path: nexora-*.png
